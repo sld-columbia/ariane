@@ -110,7 +110,6 @@ module wt_dcache_inval #(
              if (rd_ack_i) begin
                 state_d       = INV_REQ;
                 save_idx      = 1'b1;
-                mem_inv_ack_o = 1'b1;
              end
           end
        end
@@ -121,6 +120,7 @@ module wt_dcache_inval #(
        INV_REQ : begin
           save_way = 1'b1;
           inv_req  = hit;
+          mem_inv_ack_o = !hit || inv_ack_i;
           if (hit & ~inv_ack_i)
             state_d = WAIT_INV;
           else
@@ -131,6 +131,7 @@ module wt_dcache_inval #(
        // wait invalidate ack
        WAIT_INV : begin
           inv_req = 1'b1;
+          mem_inv_ack_o = inv_ack_i;
           if (inv_ack_i)
             state_d = IDLE;
        end

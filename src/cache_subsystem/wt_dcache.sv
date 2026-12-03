@@ -152,7 +152,9 @@ module wt_dcache #(
     .tx_paddr_i         ( tx_paddr           ),
     .tx_vld_i           ( tx_vld             ),
     // from inval on AXI
-    .inv_req_i          ( inv_req            ),
+    .snoop_valid_i     (mem_inv_req_i),
+    .snoop_paddr_i     (mem_inv_addr_i),
+    .inv_req_i         ( inv_req            ),
     .inv_ack_o          ( inv_ack            ),
     // cache memory interface
     .wr_cl_vld_o        ( wr_cl_vld          ),
