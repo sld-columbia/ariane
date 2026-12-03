@@ -42,6 +42,7 @@ module wt_dcache #(
 
   // Invalidation request from AXI-ACE
   input  logic                           mem_inv_req_i,  // invalidate request
+  input  logic                           snoop_observe_i,  // Discard stale fills throughout both CPU snoop phases.
   input  logic [riscv::PLEN-1:0]         mem_inv_addr_i, // physical address to invalidate
   output logic                           mem_inv_ack_o,  // invalidate request ack
 
@@ -152,7 +153,7 @@ module wt_dcache #(
     .tx_paddr_i         ( tx_paddr           ),
     .tx_vld_i           ( tx_vld             ),
     // from inval on AXI
-    .snoop_valid_i     (mem_inv_req_i),
+    .snoop_valid_i     (snoop_observe_i),
     .snoop_paddr_i     (mem_inv_addr_i),
     .inv_req_i         ( inv_req            ),
     .inv_ack_o          ( inv_ack            ),
