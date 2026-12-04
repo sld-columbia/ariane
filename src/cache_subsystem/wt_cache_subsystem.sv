@@ -128,6 +128,7 @@ module wt_cache_subsystem #(
     .req_ports_i     ( dcache_req_ports_i      ),
     .req_ports_o     ( dcache_req_ports_o      ),
     .mem_inv_req_i   ( adapter_dcache_inv_req  ),
+    .snoop_observe_i   ( adapter_icache_inv_req | adapter_dcache_inv_req  ),
     .mem_inv_addr_i  ( adapter_dcache_inv_addr ),
     .mem_inv_ack_o   ( adapter_dcache_inv_ack  ),
     .mem_rtrn_vld_i  ( adapter_dcache_rtrn_vld ),
@@ -144,6 +145,11 @@ module wt_cache_subsystem #(
 ///////////////////////////////////////////////////////
 
 `ifdef PITON_ARIANE
+  // L15 transports invalidations on its own return channel.
+  assign adapter_icache_inv_req = 1'b0;
+  assign adapter_dcache_inv_req = 1'b0;
+  assign adapter_icache_inv_addr = '0;
+  assign adapter_dcache_inv_addr = '0;
   wt_l15_adapter #(
     .SwapEndianess   ( ArianeCfg.SwapEndianess )
   ) i_adapter (

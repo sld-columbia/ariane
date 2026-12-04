@@ -145,7 +145,20 @@ end else begin : gen_piton_offset
   assign mem_data_o.way   = repl_way;
   assign dreq_o.vaddr     = vaddr_q;
 
-  assign mem_inv_ack_o = 1'b1;
+  // A separate ACE request uses the single tag/valid-array port. A
+  // returning fill or an in-progress global flush keeps priority.
+  logic ace_invalidate, discard_fill_q;
+  assign ace_invalidate = mem_inv_req_i && !mem_rtrn_vld_i && state_q != FLUSH;
+  assign mem_inv_ack_o = ace_invalidate;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) discard_fill_q <= 1'b0;
+    else if (mem_rtrn_vld_i && mem_rtrn_i.rtype == ICACHE_IFILL_ACK)
+      discard_fill_q <= 1'b0;
+    else if (ace_invalidate && (state_q == MISS || (mem_data_req_o && mem_data_ack_i)) &&
+             mem_inv_addr_i[ICACHE_INDEX_WIDTH-1:ICACHE_OFFSET_WIDTH] ==
+             vaddr_q[ICACHE_INDEX_WIDTH-1:ICACHE_OFFSET_WIDTH])
+      discard_fill_q <= 1'b1;
+  end
 
 ///////////////////////////////////////////////////////
 // main control logic
@@ -203,7 +216,7 @@ end else begin : gen_piton_offset
           // wait for incoming requests
           end else begin
             // mem requests are for sure invals here
-            if (!mem_rtrn_vld_i) begin
+            if (!mem_rtrn_vld_i && !ace_invalidate) begin
               dreq_o.ready = 1'b1;
               // we have a new request
               if (dreq_i.req) begin
@@ -242,7 +255,7 @@ end else begin : gen_piton_offset
               // we can accept another request
               // and stay here, but only if no inval is coming in
               // note: we are not expecting ifill return packets here...
-              if (!mem_rtrn_vld_i) begin
+              if (!mem_rtrn_vld_i && !ace_invalidate) begin
                 dreq_o.ready     = 1'b1;
                 if (dreq_i.req) begin
                   state_d          = READ;
@@ -293,7 +306,7 @@ end else begin : gen_piton_offset
             state_d      = IDLE;
           // re-trigger cache readout for tag comparison and cache line selection
           // but if we got an invalidation, we have to wait another cycle
-          end else if (!mem_rtrn_vld_i) begin
+          end else if (!mem_rtrn_vld_i && !ace_invalidate) begin
             state_d          = READ;
           end
         // bail out if this request is being killed
@@ -314,7 +327,7 @@ end else begin : gen_piton_offset
           if (!(dreq_i.kill_s2 || flush_d)) begin
             dreq_o.valid = 1'b1;
             // only write to cache if this address is cacheable
-            cache_wren   = ~paddr_is_nc;
+            cache_wren   = ~paddr_is_nc & ~discard_fill_q;
           end
         // bail out if this request is being killed
         end else if (dreq_i.kill_s2 || flush_d) begin
@@ -345,6 +358,11 @@ end else begin : gen_piton_offset
         state_d = FLUSH;
       end
     endcase // state_q
+    if (ace_invalidate) begin
+      // Preserve the active fetch, but arbitrate the shared lookup port.
+      cache_rden = 1'b0;
+      cmp_en_d = 1'b0;
+    end
   end
 
 ///////////////////////////////////////////////////////
@@ -364,18 +382,19 @@ end else begin : gen_piton_offset
 
   // invalidation/clearing address
   // flushing takes precedence over invals
-  assign vld_addr = (flush_en)       ? flush_cnt_q        :
+  assign vld_addr = (ace_invalidate) ? mem_inv_addr_i[ICACHE_INDEX_WIDTH-1:ICACHE_OFFSET_WIDTH] :
+                     (flush_en)       ? flush_cnt_q        :
                     (inv_en)         ? mem_rtrn_i.inv.idx[ICACHE_INDEX_WIDTH-1:ICACHE_OFFSET_WIDTH] :
                                        cl_index;
 
-  assign vld_req  = (flush_en || cache_rden)        ? '1                                    :
+  assign vld_req  = (ace_invalidate || flush_en || cache_rden)        ? '1                                    :
                     (mem_rtrn_i.inv.all && inv_en)  ? '1                                    :
                     (mem_rtrn_i.inv.vld && inv_en)  ? icache_way_bin2oh(mem_rtrn_i.inv.way) :
                                                       repl_way_oh_q;
 
   assign vld_wdata = (cache_wren) ? '1 : '0;
 
-  assign vld_we    = (cache_wren | inv_en | flush_en);
+  assign vld_we    = (cache_wren | ace_invalidate | inv_en | flush_en);
   // assign vld_req   = (vld_we | cache_rden);
 
 
